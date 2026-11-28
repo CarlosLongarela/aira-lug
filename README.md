@@ -61,7 +61,7 @@ La actualización es **por eventos con reconciliación diaria**. Es preferible a
 Los hooks incluidos cubren:
 
 - `post-merge`: cambios recibidos por merge o `git pull` que haga merge/fast-forward.
-- `post-rewrite`: `git rebase` y `git commit --amend`.
+- `post-rewrite`: `git rebase`. En `git commit --amend`, el refresco lo ejecuta `post-commit` para evitar duplicarlo.
 - `post-checkout`: únicamente cuando se cambia de rama, no al recuperar un archivo.
 - `post-commit`: cambios locales confirmados, incluidos los de Obsidian Git.
 
@@ -250,34 +250,43 @@ Para un vault principalmente en español, valida la calidad de búsqueda con not
 
 ## 6. Registrar los hooks versionables
 
-Copia las carpetas `.githooks` y `scripts` que acompañan a este README a la raíz del vault. Desde esa raíz, ejecuta:
+Copia las carpetas `.githooks` y `scripts` que acompañan a este README a la raíz del vault, junto a `.git`. No las copies dentro de `.git`: los hooks buscan `scripts/qmd-refresh` en la raíz del vault. Si ya tienes esas carpetas o un `core.hooksPath` configurado, revisa su contenido antes de integrar los archivos; no los sobrescribas sin conservar la configuración existente.
+
+Desde la raíz del vault, ejecuta:
 
 ```sh
-git config core.hooksPath "$(pwd)/.githooks"
+git config --local core.hooksPath .githooks
 chmod +x .githooks/* scripts/*
-git add .githooks scripts README.md .gitignore
-git commit -m "Añade la automatización del índice QMD"
-git push
 ```
 
 En Windows ejecuta esos comandos desde **Git Bash**, incluido `chmod`; Git para Windows lo instala habitualmente. En PowerShell, configura la ruta absoluta así y deja que Git invoque los scripts con su shell:
 
 ```powershell
-git config core.hooksPath "$(Get-Location)\.githooks"
+git config --local core.hooksPath .githooks
 ```
 
-`core.hooksPath` es una configuración local, así que hay que repetirla tras cada clon. Los scripts usan un directorio de bloqueo dentro de `.git` para no ejecutar dos actualizaciones de QMD a la vez. Si ya hay una ejecución, el nuevo evento se omite sin bloquear Git; la siguiente operación o la reconciliación lo recuperará.
+`core.hooksPath` es una configuración local, así que hay que repetirla tras cada clon. Los scripts usan un directorio de bloqueo en el directorio Git común para no ejecutar dos actualizaciones de QMD del mismo repositorio a la vez, incluidos sus worktrees. Si ya hay una ejecución, la siguiente espera hasta 300 segundos y después informa del error si no consigue el bloqueo. Los hooks esperan a que termine el refresco, por lo que pueden retrasar la operación de Git.
+
+El bloqueo no coordina repositorios Git distintos ni procesos QMD ejecutados directamente o por otras tareas programadas. Evita solaparlos cuando compartan índice. Si QMD no está en el `PATH` del proceso que ejecuta Git, el hook avisa y omite la actualización; comprueba también el entorno de Obsidian Git y de otros clientes. Un error de un hook posterior a la operación no deshace automáticamente el commit o merge: revisa la salida y ejecuta `scripts/qmd-refresh` para reconciliar.
+
+En Windows se han probado eventos Git con QMD simulado y un worktree de prueba. En un vault real, Obsidian Git confirmó la creación y eliminación de notas y recibió una nota remota; QMD actualizó el índice en los tres casos. Queda pendiente validar el resto de eventos reales y la compatibilidad en macOS y Linux. Los scripts requieren una versión de Git que admita `git rev-parse --path-format=absolute`.
+
+Decide si las carpetas se versionan en el repositorio privado del vault o se mantienen locales mediante `.git/info/exclude`. La exclusión local debe repetirse en cada clon y no impide añadir archivos expresamente con `git add -f`.
 
 Prueba:
 
 ```sh
-printf "\nPrueba de índice\n" >> Inicio.md
-git add Inicio.md
-git commit -m "Prueba de QMD"
+./scripts/qmd-refresh
 qmd status
 ```
 
 ## 7. Añadir QMD como MCP de consulta
+
+Consulta [QMD: configuración y pruebas](qmd.md) para ver las mediciones, la comparación gráfica y las notas sobre CUDA y Vulkan.
+
+Puedes usar un proceso STDIO por cliente o un servidor HTTP local compartido. En ambos casos, QMD debe estar instalado y el vault debe estar indexado.
+
+### Opción A: proceso STDIO por cliente
 
 Configura el cliente MCP que use Hermes con este proceso local:
 
@@ -291,6 +300,29 @@ Configura el cliente MCP que use Hermes con este proceso local:
 No lo declares como herramienta de escritura. QMD expone búsqueda, lectura y estado a través de MCP; la actualización y los embeddings se realizan por CLI. [Configuración MCP de QMD](https://github.com/tobi/qmd/blob/main/skills/qmd/references/mcp-setup.md)
 
 Antes de conectarlo a Hermes, arranca `qmd mcp` en una terminal para comprobar que el binario está disponible. Si Hermes se ejecuta sin interfaz o como servicio, asegúrate de que su entorno tiene el mismo `PATH` que contiene `qmd`.
+
+### Opción B: servidor HTTP local compartido
+
+Esta opción permite que varios clientes usen un mismo proceso. Para probarlo en primer plano, ejecuta:
+
+```sh
+qmd mcp --http --host 127.0.0.1 --port 8181
+```
+
+Mientras esa terminal permanezca abierta, configura en cada cliente un MCP de tipo **HTTP transmitible** con la URL `http://127.0.0.1:8181/mcp`, sin encabezados ni autenticación. Esta configuración escucha solo en el equipo local; no la expongas a otras máquinas o a Internet sin estudiar y configurar protección de acceso.
+
+Para comprobar si el proceso responde, abre [el estado del MCP local](http://127.0.0.1:8181/health). Debe devolver un objeto con `"status":"ok"`. Esa respuesta confirma que el servidor está activo, pero no garantiza por sí sola que la búsqueda, el índice o los embeddings funcionen correctamente. Comprueba también la conexión desde Hermes y ejecuta `qmd status`.
+
+Si el servidor no responde:
+
+1. Comprueba si la tarea o servicio de inicio que hayas configurado está en ejecución y arráncalo de nuevo. Cada instalación debe configurar su propio mecanismo de inicio: el instalador actual de AIra Lug **no lo crea**.
+2. Si no tienes un servicio configurado, ejecuta el comando anterior en una terminal para revisar los mensajes de error. El servidor se detendrá al cerrar esa terminal.
+3. Revisa si otro proceso está usando el puerto 8181, si QMD está en el `PATH` y si el usuario que ejecuta el proceso tiene acceso al índice y a sus modelos. No ejecutes una segunda instancia en el mismo puerto.
+4. Vuelve a abrir `/health` y prueba una búsqueda desde el cliente MCP.
+
+Para ejecución automática en segundo plano, utiliza un mecanismo de inicio apropiado para el sistema y el usuario que tiene configurado QMD. En Windows puede usarse el Programador de tareas con inicio al iniciar sesión y un lanzador sin consola; en macOS o Linux la configuración debe adaptarse y probarse en cada equipo. No se ha validado aún el arranque automático tras reiniciar Windows ni la configuración HTTP compartida en macOS o Linux.
+
+Mantén la reconciliación del índice por separado: arrancar el servidor MCP no sustituye a `qmd update` y `qmd embed`.
 
 ## 8. Añadir el MCP de archivos con permiso mínimo
 
@@ -319,7 +351,7 @@ El script solo añade y confirma la ruta Markdown indicada. Primero actualiza QM
 
 ## 10. Reconciliación de respaldo
 
-Programa **una vez al día** `scripts/qmd-refresh` en cada equipo. Es una red de seguridad, no el mecanismo principal.
+Una vez validados los hooks, programa **una vez al día** `scripts/qmd-refresh` en cada equipo. Es una red de seguridad para notas sin confirmar y errores, no el mecanismo principal. Hasta entonces, conserva una reconciliación de respaldo adecuada para tu instalación.
 
 - **Windows:** crea una tarea en el Programador de tareas que ejecute Git Bash con `-lc 'cd /ruta/al/vault && scripts/qmd-refresh'`.
 - **macOS/Linux:** crea un `cron` o temporizador de usuario que ejecute `cd /ruta/al/vault && ./scripts/qmd-refresh`.
@@ -336,6 +368,6 @@ Antes de automatizarlo, ejecuta manualmente el mismo comando y confirma `qmd sta
 | Hermes crea una nota | El script actualiza QMD, confirma esa nota y hace push. |
 | QMD parece desactualizado | Ejecuta `scripts/qmd-refresh` y luego `qmd status`. |
 | Hay conflicto de Git | Resuélvelo, confirma el resultado y ejecuta `scripts/qmd-refresh`. |
-| El bloqueo queda tras un cierre forzoso | Comprueba que no hay una actualización activa y elimina manualmente `.git/qmd-refresh.lock`. |
+| El bloqueo queda tras un cierre forzoso | Comprueba que no hay una actualización activa y elimina manualmente `qmd-refresh.lock` del directorio indicado por `git rev-parse --git-common-dir`. |
 
 Nunca subas claves API, archivos `.env`, tokens o datos que no deban residir en GitHub. Un repositorio privado limita el acceso, pero no sustituye una política de secretos ni copias de seguridad verificadas.

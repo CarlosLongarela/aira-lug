@@ -10,7 +10,8 @@ fi
 note_path=$1
 commit_message=$2
 repository_root=$(git rev-parse --show-toplevel)
-operation_lock="$repository_root/.git/hermes-write-and-sync.lock"
+git_common_directory=$(git rev-parse --path-format=absolute --git-common-dir)
+operation_lock="$git_common_directory/hermes-write-and-sync.lock"
 
 case "$note_path" in
 	/* | ../* | */../*)

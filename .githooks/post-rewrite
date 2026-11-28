@@ -2,5 +2,10 @@
 
 set -eu
 
+# A commit amendment already triggers post-commit.
+if [ "${1:-}" = "amend" ]; then
+	exit 0
+fi
+
 repository_root=$(git rev-parse --show-toplevel)
 exec "$repository_root/scripts/qmd-refresh"
