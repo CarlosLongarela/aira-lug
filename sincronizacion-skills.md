@@ -2,7 +2,7 @@
 
 Las skills personales pueden mantenerse en un repositorio Git privado, independiente del vault de Obsidian. Cada equipo usa su propio clon y GitHub actúa como punto de intercambio. El índice QMD del vault y su mantenimiento son procesos diferentes.
 
-En la instalación actual, la sincronización está configurada en Windows y en el VPS. **La activación sobre el clon personal del Mac está pendiente**. Hay un generador de LaunchAgent y pruebas aisladas; esto no acredita una sincronización real del Mac ni avisos Telegram.
+En la instalación actual, la sincronización está configurada en Windows y en el VPS. **El agente del Mac está instalado y su ejecución real ya ha terminado correctamente**. Los avisos Telegram siguen pendientes de recuperar el módulo original; la suspensión y el siguiente inicio de sesión requieren comprobación posterior.
 
 ## Qué hace el sincronizador
 
@@ -158,6 +158,21 @@ Pausa primero la tarea correspondiente. Guarda una copia privada de los archivos
 
 La validación de push y recepción debe hacerse primero con `python3 tests/test-skills-sync.py`, que utiliza remotos locales sintéticos. Una prueba real entre equipos necesita una modificación inocua acordada en el repositorio privado y verificar el commit recibido en cada equipo; no se debe confundir con una ejecución sin cambios.
 
-Para validar el generador: `python3 tests/test-skills-launchagent.py`. Comprueba argumentos con espacios, intervalo, rechazo de sobrescritura y registro externo. La comprobación aislada en macOS pasó la invocación manual y `plutil -lint`; la carga del agente de prueba falló con `Bootstrap failed: 5: Input/output error`. Por tanto, ejecución programada, inicio de sesión, suspensión y avisos reales permanecen pendientes. No se instaló un LaunchAgent de producción.
+Para validar el generador: `python3 tests/test-skills-launchagent.py`. Comprueba argumentos con espacios, intervalo, rechazo de sobrescritura y registro externo. La comprobación aislada en macOS pasó la invocación manual y `plutil -lint`. La carga inicial del agente sintético falló; posteriormente se instaló el agente real desde Terminal. El diagnóstico de permisos y la validación del agente real se describen a continuación.
 
-Tras revisar e integrar los cambios locales y remotos del clon privado del Mac, se validó el sincronizador público sobre ese clon: push normal de los commits de integración y una segunda ejecución sin cambios, con el árbol limpio y alineado con `origin/main`. Esta comprobación manual no acredita launchd. La instalación en las ubicaciones normales de `Library` no pudo realizarse desde la sesión de trabajo por falta de permiso de escritura; el error de bootstrap permanece sin causa confirmada. Los avisos siguen aplazados hasta recuperar los originales.
+Tras revisar e integrar los cambios locales y remotos del clon privado del Mac, se validó el sincronizador público sobre ese clon: push normal de los commits de integración y una segunda ejecución sin cambios, con el árbol limpio y alineado con `origin/main`. Esta comprobación manual se complementó con la instalación del agente desde Terminal por el usuario y el diagnóstico TCC descrito a continuación. Los avisos siguen aplazados hasta recuperar los originales.
+
+### Diagnóstico de permisos de macOS comprobado
+
+En la prueba real, launchd consiguió ejecutar el script pero Git fallaba con `Unable to read current working directory: Operation not permitted`. La concesión de acceso a los binarios Python no bastó. El registro de privacidad TCC identificó la aplicación responsable como Xcode (`com.apple.dt.Xcode`), que contenía el intérprete y Git. Tras conceder manualmente acceso total al disco a Xcode, una nueva ejecución del agente terminó correctamente. Ese permiso abarca Xcode y sus herramientas; debe decidirlo el usuario. No se deben conceder permisos sucesivos por conjetura: confirma la aplicación responsable en el registro del equipo.
+
+Para consultar atribución y denegaciones desde Terminal:
+
+```sh
+/usr/bin/log show --last 2m --style compact --info \
+  --predicate 'subsystem == "com.apple.TCC" AND (eventMessage CONTAINS[c] "python" OR eventMessage CONTAINS[c] "git")'
+```
+
+La aplicación responsable puede diferir del ejecutable final. El resultado depende de la instalación de Python/Git y no debe generalizarse a todas las máquinas. No publiques los registros completos: pueden contener rutas personales. El agente del Mac se configuró con el intérprete directo de Xcode y `WorkingDirectory=/private/tmp`; esos dos cambios solos no resolvieron el bloqueo. Se conserva el sincronizador público sin módulo Telegram.
+
+La validación posterior confirmó dos ejecuciones reales correctas: la solicitada manualmente a launchd y la del siguiente intervalo natural de cinco minutos, sin nuevo kickstart. Ambas registraron `Already synchronized`; el agente devolvió código 0 y el clon permaneció limpio y alineado con el remoto. El agente queda cargado. No se han validado todavía suspensión ni cierre e inicio de sesión.
