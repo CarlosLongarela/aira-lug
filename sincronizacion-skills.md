@@ -1,205 +1,272 @@
-# Sincronización de skills entre equipos
+# Sincronización de skills: Windows, macOS y VPS
 
-Las skills personales pueden mantenerse en un repositorio Git privado, independiente del vault de Obsidian. Cada equipo usa su propio clon y GitHub actúa como punto de intercambio. El índice QMD del vault y su mantenimiento son procesos diferentes.
+Las skills se guardan en un repositorio **privado dedicado**, independiente del vault de Obsidian y del repositorio público AIRA-LUG. GitHub intercambia los commits; cada equipo usa su clon. El índice QMD del vault tiene su propio mantenimiento y no lo actualiza este sincronizador.
 
-En la instalación actual, la sincronización está configurada en Windows y en el VPS. **El agente del Mac está instalado y su ejecución real ya ha terminado correctamente**. El módulo Telegram ya se ha recuperado; su configuración y validación en macOS siguen pendientes; la recuperación tras suspensión está comprobada; el arranque del agente tras reinicio e inicio de sesión también está comprobado.
+La instalación de macOS se ha validado con sincronización manual, intervalo automático, suspensión, reinicio e inicio de sesión y avisos reales de fallo/recuperación aceptados por Telegram. Windows y VPS quedaron operativos en su instalación anterior; esta sesión no los reinstaló ni volvió a ejecutar sus tareas. Los ejemplos siguientes son plantillas adaptables, no un inventario de rutas privadas ni una prueba de instalación en cualquier sistema.
 
-## Qué hace el sincronizador
+## Requisitos y comportamiento
 
-El script [skills-sync.py](scripts/skills-sync.py) comprueba el repositorio y ejecuta el siguiente ciclo:
+- Git en `PATH`, con soporte de `git rev-parse --path-format=absolute`, y Python 3.9 o posterior.
+- Clon privado en `main`, remoto `origin` correcto e identidad Git configurada. El script está limitado a `main` y `origin/main`.
+- Acceso SSH no interactivo desde **el entorno de la tarea**, no solo desde una terminal. No copiar claves entre equipos ni regenerarlas para resolver un fallo de la tarea.
+- Carpeta estable para scripts, configuración privada, estado y registros, fuera del clon de skills y del repositorio público. Respaldarla al migrar; no dejar el agente apuntando a una carpeta temporal.
+- En Hermes, declarar el clon en `skills.external_dirs` del perfil activo y de cada perfil que deba usarlo. No copiar las skills al directorio interno de built-ins.
 
-1. Comprueba que está en `main`, que no hay una operación Git en curso ni cambios ya preparados para commit, y adquiere un bloqueo para impedir ejecuciones simultáneas del mismo sincronizador.
-2. Consulta `origin/main` mediante `git fetch`.
-3. Si hay archivos locales modificados, eliminados o nuevos no ignorados, comprueba los archivos y que su contenido no cambie durante cinco segundos. Después los prepara, comprueba el diff y crea un commit local.
-4. Si solo hay cambios remotos y el directorio está limpio, actualiza mediante `git merge --ff-only`. Si solo hay commits locales pendientes, los envía mediante un push normal a `main`.
-5. Si hay commits locales y remotos divergentes, se detiene y conserva el commit local para integrar manualmente. Tampoco ejecuta `push --force` ni resuelve conflictos por su cuenta.
+[skills-sync.py](scripts/skills-sync.py) adquiere un bloqueo en el directorio Git común, comprueba rama y operaciones pendientes y consulta el remoto. Si hay archivos locales modificados, eliminados o nuevos no ignorados, los inspecciona, espera cinco segundos para detectar escrituras en curso y crea un commit. Hace fast-forward si solo hay commits remotos, o push normal si solo hay commits locales. Si ambas historias divergen, se detiene conservando los commits: no hace rebase, resolución automática ni force push.
 
-El script funciona sobre **todo el repositorio indicado**, no solo sobre archivos `SKILL.md`. Esto permite sincronizar referencias y scripts, pero también implica que añadirá o eliminará otros archivos no ignorados. Utiliza un repositorio privado dedicado a las skills, revisa el contenido que los agentes pueden escribir y confirma el remoto antes de automatizarlo.
-
-La comprobación de cinco segundos reduce el riesgo de capturar una escritura en curso, pero **no coordina a los editores** ni demuestra que no vayan a volver a guardar después. Conviene que los agentes terminen una edición coherente antes de que se ejecute la tarea.
-
-### Seguridad y límites
-
-- El script bloquea algunos nombres y patrones habituales de secretos, enlaces simbólicos, archivos binarios y archivos de más de 10 MB. Es una protección limitada: **no garantiza detectar todos los secretos**. No guardes credenciales en el repositorio y revisa sus archivos antes de activar la sincronización automática.
-- Si detecta un problema tras preparar archivos, puede dejarlos preparados para revisión. No los descarta automáticamente.
-- El bloqueo solo coordina instancias de este script que usan el mismo directorio Git común. No bloquea otros comandos Git, editores ni agentes.
-- Los errores, divergencias y comprobaciones fallidas quedan en el registro local. El módulo opcional de Telegram descrito más abajo puede avisar de fallos repetidos; no detecta por sí solo que el equipo o la tarea hayan dejado de ejecutarse.
-- La tarea usa Git y acceso SSH no interactivo. Si la clave necesita una frase de paso, el agente SSH o el mecanismo elegido debe estar disponible en el entorno de la tarea. Los permisos del repositorio y de la clave deben permitir las operaciones necesarias.
+Opera sobre **todo el clon**, no solo `SKILL.md`. Puede incluir referencias, scripts y otros archivos no ignorados. Bloquea algunos nombres/patrones de secretos, enlaces simbólicos, binarios y archivos de más de 10 MB, pero no detecta todos los secretos. Revisa lo que los agentes escriben. Si falla después de preparar archivos puede dejarlos preparados para revisión. El bloqueo coordina instancias del sincronizador, no editores ni otros procesos Git; cinco segundos estables no prueban que una edición haya terminado.
 
 ## Preparación común
 
-1. Crea un repositorio **privado** para las skills y clónalo en cada máquina. Configura la identidad de Git y el acceso a `origin` para esa máquina; no copies claves privadas entre equipos ni las incluyas en el repositorio.
-2. Comprueba que el clon está en la rama `main`, que `origin` apunta al repositorio privado correcto y que los cambios existentes están revisados. El script actual está limitado a `main` y a `origin/main`.
-3. Copia [skills-sync.py](scripts/skills-sync.py) a una ubicación local estable y ejecuta una primera prueba manual indicando la ruta absoluta de la raíz del clon y la ruta de un registro **fuera de ese clon**:
-
-   ```sh
-   python3 /ruta/al/sincronizador/skills-sync.py --repo /ruta/al/clon --log /ruta/a/skills-sync.log
-   ```
-
-   En Windows, usa el Python instalado y las rutas de ese equipo. La ejecución puede crear commits y hacer push: revisa primero `git status` y la configuración del remoto.
-4. Programa el script solo después de comprobar el resultado y el registro. Los instaladores actuales de AIra Lug **no crean estas tareas automáticamente**.
-
-## Windows: configuración aplicada
-
-Se utiliza el **Programador de tareas**, con una tarea llamada `AIra Lug Skills Sync`. Se ejecuta al iniciar sesión y cada cinco minutos, con la sesión del usuario. La acción llama a `pythonw.exe` —para no abrir una consola— con los argumentos `skills_sync.py --repo <clon> --log <registro>`. El script instalado es una copia local de `scripts/skills-sync.py`; esa copia y el registro están fuera del repositorio de skills.
-
-En Windows, el script también inicia los procesos de Git con `CREATE_NO_WINDOW` para evitar que aparezcan consolas al sincronizar. En macOS y Linux no se aplica esa opción. Si sigues viendo ventanas, comprueba los horarios y acciones de las otras tareas antes de atribuirlas a esta sincronización.
-
-Para revisar o ejecutar la tarea desde PowerShell:
-
-```powershell
-Get-ScheduledTaskInfo -TaskName 'AIra Lug Skills Sync' |
-	Select-Object LastRunTime, LastTaskResult, NextRunTime
-Start-ScheduledTask -TaskName 'AIra Lug Skills Sync'
-```
-
-Consulta la ubicación concreta del registro en los argumentos de la acción de la tarea. Un código `0` indica que esa ejecución terminó sin error; confirma también que el commit esperado existe en el remoto. El inicio automático tras reiniciar debe comprobarse en cada instalación.
-
-## VPS: configuración aplicada
-
-En el VPS usado para AIra Lug, Hermes se ejecuta en un contenedor Docker y el clon de skills y el script están en su volumen persistente. El **host Linux** ejecuta el temporizador `aira-skills-sync.timer`, que inicia `aira-skills-sync.service` aproximadamente cada cinco minutos y después del arranque. El servicio usa `docker exec` como el usuario de Hermes y pasa a Git la configuración SSH necesaria para seleccionar la clave de ese clon.
-
-Cada despliegue necesita adaptar la unidad al nombre real de su contenedor, sus rutas persistentes y su mecanismo de autenticación. Si el contenedor se renombra, se recrea sin el volumen o la clave deja de estar disponible, la unidad debe revisarse. No pongas claves ni tokens en los archivos de unidad.
-
-En el host del VPS:
+Desde el clon privado, revisa `git status --short --branch`, `git remote -v` y `git branch -vv`. Actualiza referencias sin cambiar archivos:
 
 ```sh
-systemctl status aira-skills-sync.timer
-systemctl status aira-skills-sync.service
-journalctl -u aira-skills-sync.service -n 50 --no-pager
+git fetch --no-tags origin main
+git rev-list --left-right --count HEAD...origin/main
 ```
 
-El registro detallado se guarda en el volumen persistente del contenedor, fuera del repositorio de skills. Si el contenedor está parado o falla la autenticación, el ciclo no puede sincronizar; hay que corregir la causa y comprobar la siguiente ejecución.
+La primera cifra son commits locales exclusivos; la segunda, remotos. Si hay cambios locales y commits remotos, integra conscientemente antes de automatizar: el script crea primero un commit local y puede detenerse por divergencia. No uses una primera ejecución automática para decidir cómo combinar ese trabajo.
 
-## Avisos opcionales por Telegram
+Desde AIRA-LUG, ejecuta las pruebas aisladas (en Windows usa `python`):
 
-El módulo [skills-sync-telegram.py](scripts/skills-sync-telegram.py) ejecuta el sincronizador y avisa por Telegram tras **dos ejecuciones consecutivas fallidas**. Envía un único aviso mientras el error continúe y otro al recuperarse. Si no puede entregar un mensaje, conserva el estado y vuelve a intentarlo en una ejecución posterior. Los mensajes incluyen un icono, el equipo, una categoría general y pasos de diagnóstico adaptados, con las rutas del repositorio y del registro; no incluyen contenido de archivos, salida de Git ni credenciales. Considera que esas rutas se envían a Telegram.
+```sh
+python3 tests/test-skills-sync.py
+python3 tests/test-skills-alerts.py
+python3 tests/test-skills-alerts-cli.py
+python3 tests/test-skills-launchagent.py
+```
 
-Para usarlo, configura un bot y un chat propios, y guarda un archivo JSON **fuera de cualquier repositorio**, con permisos limitados al usuario que ejecuta la tarea:
+No usan GitHub ni credenciales: crean repositorios temporales. Cubren push, recepción fast-forward, bloqueo de nombre sensible, conservación de divergencias, umbral/deduplicación/recuperación de avisos y generación del LaunchAgent.
+
+Copia `scripts/skills-sync.py` y, si usas avisos, `scripts/skills-sync-telegram.py` a la carpeta estable elegida. No reemplaces una instalación existente sin comparar versiones y guardar una copia privada. Los instaladores generales de AIRA-LUG **no crean estas tareas**.
+
+## Telegram: configuración y prueba
+
+[skills-sync-telegram.py](scripts/skills-sync-telegram.py) es el punto de entrada cuando se usan avisos: ejecuta el sincronizador como proceso hijo usando su mismo Python. Tras **dos ejecuciones consecutivas fallidas** intenta enviar un aviso; no lo repite mientras continúe el fallo y haya sido aceptado. Al recuperarse tras al menos dos fallos, intenta un mensaje de recuperación. Si no puede entregarlo, conserva el estado y reintenta en una ejecución posterior. La sincronización normal es silenciosa.
+
+Guarda un JSON privado, fuera de ambos repositorios, con esta estructura y tus propios datos:
 
 ```json
 {
-	"bot_token": "TOKEN_DEL_BOT",
-	"chat_id": "ID_NUMERICO_DEL_CHAT"
+  "bot_token": "TOKEN_DEL_BOT",
+  "chat_id": "ID_NUMERICO_DEL_CHAT"
 }
 ```
 
-No publiques ni compartas el token. Usar el mismo bot desde varias máquinas exige proteger la credencial en cada una. Configura la tarea para ejecutar el módulo con los argumentos `--sync`, `--repo`, `--sync-log`, `--alert-log`, `--config`, `--state` y `--device`; las rutas de configuración, estado y registros deben estar fuera del clon de skills. `--device` admite `Windows`, `VPS` o `Mac`. En un VPS, los argumentos opcionales `--container` y `--ssh-host` permiten añadir instrucciones de acceso al aviso; son nombres de conexión, no credenciales. Los instaladores del proyecto no crean estas tareas ni gestionan las credenciales.
+Crea el bot y abre el chat con él antes de probar. El módulo necesita un token de bot y un identificador numérico del chat; no adivines destinatarios ni pegues credenciales en incidencias. En macOS/Linux restringe el JSON y su carpeta al usuario (`chmod 600 archivo.json`, `chmod 700 carpeta`). En Windows usa la pestaña Seguridad para limitar el acceso al usuario de la tarea y a administradores autorizados. No incluyas secretos en los argumentos de procesos ni en los archivos de tareas/unidades.
 
-En la instalación actual, Windows usa la tarea existente `AIra Lug Skills Sync`; en el VPS, una configuración adicional del servicio `aira-skills-sync.service` llama al módulo dentro del contenedor. Ambas conservan su programación cada cinco minutos. En macOS queda pendiente de configuración y pruebas.
-
-Si Telegram no está disponible, los mensajes pendientes se reintentan cuando vuelve a ejecutarse la tarea; los fallos de entrega quedan en el registro de avisos. Un equipo apagado, un servicio que nunca se inicia o una tarea detenida no pueden avisar por sí solos. Para detectar esas situaciones se necesita vigilancia externa. Los registros pueden contener información operativa y deben protegerse.
-
-## macOS: preparación con LaunchAgent
-
-Requisitos: Git con soporte de `--path-format=absolute`, Python 3, sesión gráfica del usuario y acceso SSH no interactivo al remoto privado. Hermes debe incluir el clon en `skills.external_dirs` del perfil activo; no hace falta copiar las skills a su carpeta interna. Revisa cada perfil por separado. No cambies la configuración de Hermes si ya apunta al clon correcto.
-
-Antes de ejecutar el sincronizador, consulta sin alterar archivos:
+La invocación común, con rutas absolutas adaptadas, es:
 
 ```sh
-git -C "$SKILLS_REPO" status --short --branch
-git -C "$SKILLS_REPO" remote -v
-git -C "$SKILLS_REPO" branch -vv
-GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none' \
-  git -C "$SKILLS_REPO" fetch --no-tags origin main
-git -C "$SKILLS_REPO" rev-list --left-right --count HEAD...origin/main
+python3 /ruta/estable/skills-sync-telegram.py \
+  --sync /ruta/estable/skills-sync.py --repo /ruta/clon-privado \
+  --sync-log /ruta/privada/sync.log --alert-log /ruta/privada/alerts.log \
+  --config /ruta/privada/telegram.json --state /ruta/privada/state.json \
+  --device Mac
 ```
 
-Define `SKILLS_REPO` como la ruta absoluta de tu clon privado. `fetch` actualiza referencias locales, pero no el directorio de trabajo. Si hay cambios locales y commits remotos, **no inicies la tarea**: el sincronizador publicado crea primero un commit local y después se detiene por divergencia. Revisa e integra los cambios conscientemente antes de automatizar.
+`--device` acepta `Windows`, `Mac` o `VPS`. Para VPS, `--container` y `--ssh-host` añaden instrucciones de acceso al aviso; son nombres de conexión, no claves. Usa un estado distinto por equipo. Los mensajes contienen la categoría del problema y **las rutas del clon y del registro**, pero no contenido de archivos ni la salida de Git. Esas rutas se envían a Telegram: usa un chat autorizado.
 
-Una vez resuelta la integración, instala el script en una ruta estable y prepara el plist. Los comandos siguientes se ejecutan desde la raíz de AIRA-LUG. Sus variables y archivos generados son locales: no los añadas al repositorio público.
+Para repetir la prueba real sin afectar las skills ni el estado de producción:
 
 ```sh
+python3 tests/test-skills-alerts-cli.py --send --config /ruta/absoluta/privada/telegram.json
+```
+
+Ese comando envía dos mensajes etiquetados `[PRUEBA macOS]`, primero fallo y después recuperación, a través del módulo original y con repositorio/estado sintéticos. Comprueba el umbral de dos fallos, que un tercero no duplique el aviso y que una ejecución normal posterior no vuelva a avisar. Solo el adaptador de prueba antepone la etiqueta; el módulo instalado no cambia. Sin `--send` no se envía nada. Aceptación de la API no equivale a confirmación humana de recepción.
+
+Un equipo apagado, un contenedor detenido o una tarea que no arranca **no pueden avisar por sí solos**. Telegram también puede fallar. Para detectar silencio completo se necesita vigilancia externa; este módulo no la proporciona.
+
+## Windows: instalar y programar
+
+Plantilla PowerShell para una instalación nueva. Cambia las tres primeras rutas; el clon privado y el JSON deben existir. Usa una carpeta estable propia, no el checkout público. Si ya existe la tarea, inspecciónala y respáldala antes de cambiarla; el ejemplo se niega a reemplazarla.
+
+```powershell
+$Aira = 'C:\ruta\aira-lug'
+$Skills = 'C:\ruta\skills-privadas'
+$Python = (Get-Command pythonw.exe -ErrorAction Stop).Source
+$SyncHome = Join-Path $env:LOCALAPPDATA 'aira-skills-sync'
+$TaskName = 'AIra Lug Skills Sync'
+if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    throw 'La tarea ya existe: revisa y guarda su configuración antes de modificarla.'
+}
+New-Item -ItemType Directory -Force $SyncHome | Out-Null
+$Config = Join-Path $SyncHome 'telegram.json'
+if (-not (Test-Path $Config)) { throw 'Crea el JSON privado y limita sus permisos antes de continuar.' }
+foreach ($Name in @('skills-sync.py', 'skills-sync-telegram.py')) {
+    $Target = Join-Path $SyncHome $Name
+    if (Test-Path $Target) { throw "Ya existe $Target; compara las versiones." }
+    Copy-Item (Join-Path $Aira "scripts\$Name") $Target
+}
+$Args = '"{0}" --sync "{1}" --repo "{2}" --sync-log "{3}" --alert-log "{4}" --config "{5}" --state "{6}" --device Windows' -f `
+    (Join-Path $SyncHome 'skills-sync-telegram.py'), (Join-Path $SyncHome 'skills-sync.py'), `
+    $Skills, (Join-Path $SyncHome 'sync.log'), (Join-Path $SyncHome 'alerts.log'), `
+    $Config, (Join-Path $SyncHome 'state.json')
+$PythonConsole = Join-Path (Split-Path $Python) 'python.exe'
+# Prueba manual, esperando a que termine, con los mismos argumentos:
+$Manual = Start-Process -FilePath $PythonConsole -ArgumentList $Args -Wait -PassThru -NoNewWindow
+if ($Manual.ExitCode -ne 0) { throw 'La prueba manual falló: revisa los registros.' }
+$Action = New-ScheduledTaskAction -Execute $Python -Argument $Args -WorkingDirectory $SyncHome
+$User = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$Logon = New-ScheduledTaskTrigger -AtLogOn -User $User
+$EveryFive = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
+$Principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
+$Settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger @($Logon, $EveryFive) -Principal $Principal -Settings $Settings
+```
+
+`python.exe` y `pythonw.exe` deben pertenecer a la misma instalación. La tarea usa `pythonw` y los procesos Git usan `CREATE_NO_WINDOW` para evitar consolas. Es una tarea de usuario con sesión iniciada; no demuestra ejecución sin sesión. Configura SSH para ese usuario y comprueba su disponibilidad al iniciar sesión, no solo cuando una terminal ya ha desbloqueado la clave.
+
+```powershell
+Start-ScheduledTask -TaskName 'AIra Lug Skills Sync'
+Get-ScheduledTaskInfo -TaskName 'AIra Lug Skills Sync' |
+    Select-Object LastRunTime, LastTaskResult, NextRunTime
+Get-Content (Join-Path $SyncHome 'sync.log') -Tail 30
+Get-Content (Join-Path $SyncHome 'alerts.log') -Tail 30
+```
+
+Comprueba una ejecución nueva correcta y después un intervalo natural sin `Start-ScheduledTask`. Un resultado antiguo `0` no basta. Repite tras reiniciar/iniciar sesión en tu instalación. En una actualización, conserva triggers, usuario y condiciones existentes si ya son adecuados; cambia solo la acción después de probarla.
+
+## macOS: instalar y programar
+
+El LaunchAgent es del usuario: arranca al iniciar sesión gráfica, no antes del login. Define tu clon y el Python real que usarás. `/usr/bin/python3` puede ser un lanzador de las herramientas de Apple; comprueba que existe y qué ejecuta. El Python elegido debe funcionar tanto manualmente como desde launchd.
+
+Desde AIRA-LUG, para una instalación nueva con Telegram:
+
+```sh
+SKILLS_REPO="/ruta/absoluta/al/clon-privado"
+PYTHON="/ruta/absoluta/al/python3"
 SYNC_HOME="$HOME/Library/Application Support/aira-skills-sync"
 SYNC_LOG="$HOME/Library/Logs/aira-skills-sync/sync.log"
 SYNC_PLIST="$HOME/Library/LaunchAgents/eu.longarela.aira-skills-sync.plist"
+umask 077
 mkdir -p "$SYNC_HOME" "$(dirname "$SYNC_LOG")" "$(dirname "$SYNC_PLIST")"
-# Comprueba antes que no exista una instalación anterior que debas conservar.
-cp -n scripts/skills-sync.py "$SYNC_HOME/skills-sync.py"
+# Antes de copiar, revisa cualquier instalación previa. cp -n no la actualiza.
+cp -n scripts/skills-sync.py scripts/skills-sync-telegram.py "$SYNC_HOME/"
+# Crea telegram.json en SYNC_HOME, rellena sus datos y limita permisos antes de seguir.
+chmod 600 "$SYNC_HOME/telegram.json"
 python3 scripts/skills-sync-launchagent.py \
-  --python /usr/bin/python3 --script "$SYNC_HOME/skills-sync.py" \
-  --repo "$SKILLS_REPO" --log "$SYNC_LOG" --output "$SYNC_PLIST"
+  --python "$PYTHON" --script "$SYNC_HOME/skills-sync.py" \
+  --repo "$SKILLS_REPO" --log "$SYNC_LOG" --output "$SYNC_PLIST" \
+  --alerts "$SYNC_HOME/skills-sync-telegram.py" --config "$SYNC_HOME/telegram.json" \
+  --state "$SYNC_HOME/state.json" --alert-log "$SYNC_HOME/alerts.log"
 plutil -lint "$SYNC_PLIST"
 ```
 
-El generador se niega a reemplazar un plist existente. Si ya hay un script instalado, compara sus versiones: `cp -n` no lo actualiza. Selecciona otro Python absoluto si `/usr/bin/python3` no está disponible. El plist no contiene secretos. Define `PATH` y SSH sin conexiones multiplexadas; esto evita depender del socket de una terminal, pero no sustituye la configuración de claves o del agente SSH. Nunca copies una clave privada para corregir un fallo de autenticación.
+El [generador](scripts/skills-sync-launchagent.py) se niega a reemplazar un plist existente. Mantiene configuración, estado y registros fuera del clon. Sin los cuatro argumentos de alertas genera una tarea que ejecuta solo el sincronizador. No hay que ejecutar ambos agentes: uno solo basta. Un JSON existente en otra carpeta privada estable también sirve; pasa su ruta a `--config` y consérvala tras reiniciar.
 
-Prueba manualmente el mismo script, argumentos y entorno que usará launchd:
+Prueba manualmente el mismo punto de entrada, argumentos y entorno que usará el agente:
 
 ```sh
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin \
 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none' \
-  /usr/bin/python3 "$SYNC_HOME/skills-sync.py" --repo "$SKILLS_REPO" --log "$SYNC_LOG"
+  "$PYTHON" "$SYNC_HOME/skills-sync-telegram.py" \
+  --sync "$SYNC_HOME/skills-sync.py" --repo "$SKILLS_REPO" \
+  --sync-log "$SYNC_LOG" --alert-log "$SYNC_HOME/alerts.log" \
+  --config "$SYNC_HOME/telegram.json" --state "$SYNC_HOME/state.json" --device Mac
 ```
 
-Solo tras revisar ese resultado, activa el agente:
+Solo tras revisar ese resultado:
 
 ```sh
 launchctl bootstrap "gui/$(id -u)" "$SYNC_PLIST"
-launchctl kickstart "gui/$(id -u)/eu.longarela.aira-skills-sync"
 launchctl print "gui/$(id -u)/eu.longarela.aira-skills-sync"
 tail -n 30 "$SYNC_LOG"
 ```
 
-`RunAtLoad` ejecuta al cargar el agente y `StartInterval=300` solicita un ciclo cada cinco minutos. No garantiza una hora exacta ni ejecución durante suspensión o sin sesión iniciada. Comprueba el registro después de un intervalo natural, tras volver de suspensión y después de cerrar e iniciar sesión. `last exit code = 0` debe corresponder a una ejecución nueva; un resultado anterior no demuestra el estado actual. Si macOS deniega acceso a Documents, revisa los permisos de privacidad del proceso que ejecuta la tarea; no cambies el clon ni desactives protecciones para ocultar el error.
+`RunAtLoad` solicita la primera ejecución al cargar; `StartInterval=300` solicita un ciclo cada cinco minutos. No garantiza una hora exacta ni ejecución durante suspensión. El generador fija `WorkingDirectory=/private/tmp`, rutas absolutas y SSH sin conexiones multiplexadas; esto evita depender del socket de una terminal, pero no configura claves ni reemplaza un agente SSH.
 
-## Estado de alertas en el Mac
+Comprueba un registro nuevo, `last exit code = 0`, un intervalo natural sin forzarlo y el estado de alertas `failures=0, alert_sent=false`. Después cierra/abre la tapa y verifica una ejecución posterior al despertar. Reinicia e inicia sesión y verifica una ejecución nueva **sin** `kickstart`, recarga ni ejecución manual. El Mac de esta instalación superó esas pruebas; cada instalación debe repetirlas.
 
-El módulo original y sus pruebas ya están publicados en `main`, commit `eb17c7c`. Se han recuperado y las pruebas de umbral, deduplicación, recuperación y reintento pasan en el Mac. También se probaron mensajes reales etiquetados de fallo y recuperación, aceptados por Telegram, con un repositorio y estado sintéticos separados; un adaptador local prefijó la etiqueta al envío sin modificar el módulo original. El módulo original ya está instalado en el agente del Mac: se verificaron su ejecución manual, la ejecución al cargar y un intervalo natural con código 0, sin fallos pendientes en el estado de alertas. El arranque tras reinicio e inicio de sesión se verificó posteriormente.
+### Permisos de privacidad de macOS
 
-Mantén configuración de alertas, estado de fallo/recuperación y registros fuera de ambos repositorios, con permisos restringidos al usuario. No incluyas tokens ni identificadores de chat en ejemplos públicos. No es necesario regenerar credenciales. Para la prueba real deben etiquetarse claramente los avisos de fallo y recuperación y utilizarse un repositorio sintético y un estado separado del de producción. No confundir aceptación por Telegram con confirmación humana de recepción.
-
-## Reversión
-
-En macOS, detén el agente antes de retirar archivos:
-
-```sh
-launchctl bootout "gui/$(id -u)/eu.longarela.aira-skills-sync"
-```
-
-Después conserva el plist, script y registros en una copia privada o retíralos si ya no los necesitas. No borres el clon, sus commits ni credenciales. En Windows, deshabilita la tarea con `Disable-ScheduledTask -TaskName 'AIra Lug Skills Sync'`; para restaurarla usa `Enable-ScheduledTask` y vuelve a comprobar su acción. En el host Linux, `systemctl disable --now aira-skills-sync.timer` detiene futuras ejecuciones; comprueba si el servicio sigue activo y espera a que termine antes de retirar su configuración. Para restaurar, `systemctl enable --now aira-skills-sync.timer`. Estos comandos son un procedimiento; no se han vuelto a ejecutar en Windows ni en el VPS desde macOS.
-
-## Qué hacer si se detiene
-
-Revisa el registro y ejecuta `git status --short --branch` en el clon afectado. Si hay divergencia, conserva los commits y archivos locales, examina los cambios de ambos lados y resuelve la integración de forma consciente antes de reanudar la tarea. No uses `push --force` ni descartes cambios para desbloquearla.
-
-Si el registro indica que existe `skills-sync.lock`, puede haber otra ejecución activa o un bloqueo abandonado por una interrupción. Comprueba primero que no hay ningún sincronizador ejecutándose. Solo entonces valora eliminar ese directorio de bloqueo dentro del directorio Git común mostrado por `git rev-parse --git-common-dir`.
-
-Las pruebas realizadas cubren commits y push, actualización fast-forward, bloqueo de un nombre sensible y conservación de cambios divergentes en repositorios temporales. Las tareas reales de Windows y del VPS se han ejecutado sin cambios; aún falta una prueba de ida y vuelta entre máquinas y validar el comportamiento tras reinicios.
-
-Para repetir las pruebas aisladas desde la raíz de AIra Lug, ejecuta `python tests/test-skills-sync.py` en Windows o `python3 tests/test-skills-sync.py` en macOS/Linux. Crean repositorios temporales sin conectar con GitHub.
-
-## Resolver cambios locales y remotos sin pérdidas
-
-Pausa primero la tarea correspondiente. Guarda una copia privada de los archivos modificados y nuevos, además de un diff binario y las referencias de los commits; un `git diff` por sí solo no incluye archivos nuevos. No guardes estas copias dentro de AIRA-LUG. Examina `git log --left-right HEAD...origin/main`, los diffs de ambos lados y los archivos que se solapan. Una rama de revisión o un clon aislado permite ensayar la integración. Resuelve cada conflicto con conocimiento del contenido; comprueba las skills resultantes y conserva el historial antes de enviar mediante push normal. No uses reset, force push ni stash automático como solución de la tarea. Reanuda únicamente cuando no haya operación Git pendiente ni cambios preparados y la relación con origin/main sea la esperada.
-
-La validación de push y recepción debe hacerse primero con `python3 tests/test-skills-sync.py`, que utiliza remotos locales sintéticos. Una prueba real entre equipos necesita una modificación inocua acordada en el repositorio privado y verificar el commit recibido en cada equipo; no se debe confundir con una ejecución sin cambios.
-
-Para validar el generador: `python3 tests/test-skills-launchagent.py`. Comprueba argumentos con espacios, intervalo, rechazo de sobrescritura y registro externo. La comprobación aislada en macOS pasó la invocación manual y `plutil -lint`. La carga inicial del agente sintético falló; posteriormente se instaló el agente real desde Terminal. El diagnóstico de permisos y la validación del agente real se describen a continuación.
-
-Tras revisar e integrar los cambios locales y remotos del clon privado del Mac, se validó el sincronizador público sobre ese clon: push normal de los commits de integración y una segunda ejecución sin cambios, con el árbol limpio y alineado con `origin/main`. Esta comprobación manual se complementó con la instalación del agente desde Terminal por el usuario y el diagnóstico TCC descrito a continuación. El módulo original ya se ha recuperado; falta configurar y validar sus avisos en macOS.
-
-### Diagnóstico de permisos de macOS comprobado
-
-En la prueba real, launchd consiguió ejecutar el script pero Git fallaba con `Unable to read current working directory: Operation not permitted`. La concesión de acceso a los binarios Python no bastó. El registro de privacidad TCC identificó la aplicación responsable como Xcode (`com.apple.dt.Xcode`), que contenía el intérprete y Git. Tras conceder manualmente acceso total al disco a Xcode, una nueva ejecución del agente terminó correctamente. Ese permiso abarca Xcode y sus herramientas; debe decidirlo el usuario. No se deben conceder permisos sucesivos por conjetura: confirma la aplicación responsable en el registro del equipo.
-
-Para consultar atribución y denegaciones desde Terminal:
+Si Git falla con `Unable to read current working directory: Operation not permitted`, la prueba manual desde Terminal puede seguir funcionando: no acredita permisos de launchd. Consulta desde Terminal el registro TCC después de un intento:
 
 ```sh
 /usr/bin/log show --last 2m --style compact --info \
   --predicate 'subsystem == "com.apple.TCC" AND (eventMessage CONTAINS[c] "python" OR eventMessage CONTAINS[c] "git")'
 ```
 
-La aplicación responsable puede diferir del ejecutable final. El resultado depende de la instalación de Python/Git y no debe generalizarse a todas las máquinas. No publiques los registros completos: pueden contener rutas personales. El agente del Mac se configuró con el intérprete directo de Xcode y `WorkingDirectory=/private/tmp`; esos dos cambios solos no resolvieron el bloqueo. Se conserva el sincronizador público sin módulo Telegram.
+En la instalación validada, el proceso final era Python dentro de Xcode, pero TCC atribuía la tarea al bundle `com.apple.dt.Xcode`. Dar acceso a python3.9 o Python.app no bastó. Tras autorizar **Xcode** en Ajustes del Sistema → Privacidad y seguridad → Acceso total al disco, el agente funcionó. Ese permiso abarca Xcode y sus herramientas y debe decidirlo el usuario. No generalices el destinatario: confirma la aplicación responsable de tu instalación. No publiques registros completos, que contienen rutas privadas; no cambies el clon ni desactives protecciones para ocultar el error.
 
-La validación posterior confirmó dos ejecuciones reales correctas: la solicitada manualmente a launchd y la del siguiente intervalo natural de cinco minutos, sin nuevo kickstart. Ambas registraron `Already synchronized`; el agente devolvió código 0 y el clon permaneció limpio y alineado con el remoto. El agente queda cargado. La recuperación tras suspensión se validó posteriormente; el arranque tras reinicio e inicio de sesión se verificó posteriormente.
+Para recargar después de un permiso cambiado puede usarse `launchctl kickstart -k "gui/$(id -u)/eu.longarela.aira-skills-sync"`. Esa ejecución forzada no sustituye la comprobación de intervalo ni la de inicio de sesión.
 
-### Comprobación tras suspensión
+## VPS Linux: temporizador del host y Hermes en Docker
 
-Se contrastaron los eventos de `pmset -g log` con el registro del sincronizador. Tras una suspensión por cierre de tapa y la posterior reactivación, el agente ejecutó automáticamente un nuevo ciclo correcto en menos de cinco minutos, sin `kickstart`, recarga ni ejecución manual. El contador de launchd aumentó, el último código fue 0 y el clon permaneció limpio y alineado. Esto acredita la recuperación tras la suspensión observada, no la ejecución continua mientras el equipo duerme ni el inicio de sesión.
+El patrón validado previamente utiliza scripts y clon en almacenamiento persistente del contenedor. El host ejecuta systemd y llama a `docker exec --user hermes`. No instales otro sincronizador en paralelo dentro del contenedor. Conserva su configuración real si ya existe y revisa sus unidades antes de modificar nada.
 
-Para comprobar la lógica de los avisos sin enviar mensajes, ejecuta `python tests/test-skills-alerts.py` en Windows o `python3 tests/test-skills-alerts.py` en macOS/Linux.
+Para una nueva instalación, adapta nombre del contenedor, Python, rutas internas, usuario y SSH. El ejemplo supone scripts en `/opt/data/skills-sync`, clon en `/opt/data/skills` y configuración/estado/registros en `/opt/data/skills-sync`, todos persistentes. Copia allí ambos scripts, prepara el JSON con permisos restrictivos y configura SSH para el usuario `hermes` dentro del contenedor. No guardes tokens ni claves en las unidades.
 
-### Comprobación tras reinicio
+Primero prueba desde el host la misma orden de la unidad (sustituye `NOMBRE_CONTENEDOR`):
 
-Tras reiniciar el Mac e iniciar sesión, sin ejecutar el sincronizador ni recargar el agente manualmente, launchd registró una primera ejecución correcta del módulo Telegram. Se comprobó `RunAtLoad=true`, código de salida 0, un nuevo `Already synchronized` posterior al reinicio, registros de errores y alertas vacíos y estado de alertas sin fallos pendientes. El clon permaneció limpio y alineado. El silencio de Telegram en una ejecución normal es el comportamiento esperado; los envíos reales de prueba de fallo y recuperación se habían validado antes del reinicio.
+```sh
+docker exec --user hermes --env 'GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none' \
+  NOMBRE_CONTENEDOR python3 /opt/data/skills-sync/skills-sync-telegram.py \
+  --sync /opt/data/skills-sync/skills-sync.py --repo /opt/data/skills \
+  --sync-log /opt/data/skills-sync/sync.log --alert-log /opt/data/skills-sync/alerts.log \
+  --config /opt/data/skills-sync/telegram.json --state /opt/data/skills-sync/state.json --device VPS
+```
+
+Plantilla `/etc/systemd/system/aira-skills-sync.service` en el host, que debe crear un administrador tras revisar que no existe otra unidad:
+
+```ini
+[Unit]
+Description=Sincronización privada de skills y avisos Telegram
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec --user hermes --env "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none" NOMBRE_CONTENEDOR python3 /opt/data/skills-sync/skills-sync-telegram.py --sync /opt/data/skills-sync/skills-sync.py --repo /opt/data/skills --sync-log /opt/data/skills-sync/sync.log --alert-log /opt/data/skills-sync/alerts.log --config /opt/data/skills-sync/telegram.json --state /opt/data/skills-sync/state.json --device VPS
+TimeoutStartSec=15min
+```
+
+Plantilla `/etc/systemd/system/aira-skills-sync.timer`:
+
+```ini
+[Unit]
+Description=Sincronizar skills cada cinco minutos
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+Unit=aira-skills-sync.service
+
+[Install]
+WantedBy=timers.target
+```
+
+Comprueba las unidades con `systemd-analyze verify` antes de activarlas. Las siguientes operaciones requieren privilegios de administración en el host:
+
+```sh
+systemd-analyze verify /etc/systemd/system/aira-skills-sync.service /etc/systemd/system/aira-skills-sync.timer
+systemctl daemon-reload
+systemctl start aira-skills-sync.service
+systemctl enable --now aira-skills-sync.timer
+systemctl status aira-skills-sync.timer
+systemctl status aira-skills-sync.service
+journalctl -u aira-skills-sync.service -n 50 --no-pager
+```
+
+Comprueba además los registros dentro del volumen y un intervalo natural. Un contenedor parado, renombrado, sin red o sin volumen puede impedir llegar al módulo Telegram; el host necesita vigilancia independiente si debe avisar también de esos fallos. Adapta selección de claves en SSH, sin incluirlas en los archivos públicos.
+
+## Resolver divergencias y fallos
+
+Pausa la tarea, conserva commits y una copia privada de archivos modificados/nuevos. Un `git diff` no incluye archivos nuevos. Examina `git log --left-right HEAD...origin/main`, los diffs de ambos lados y los solapamientos. Ensaya la integración en una rama o clon aislado y resuelve cada conflicto con conocimiento del contenido. Comprueba las skills resultantes y conserva el historial antes de un push normal. No uses reset, force push, stash automático ni mezclas a ciegas para desbloquear la tarea. Reanuda cuando no haya operación pendiente ni cambios preparados y la relación con origin/main sea la esperada.
+
+Si hay `skills-sync.lock`, comprueba si otra ejecución sigue activa. Solo si no existe ninguna y el bloqueo quedó abandonado valora retirarlo del directorio Git común (`git rev-parse --git-common-dir`). No lo borres con un sincronizador activo.
+
+Si la sincronización funciona y Telegram no, revisa el registro de avisos, formato y permisos del JSON, acceso HTTPS y el chat del bot. No regeneres credenciales ni publiques su contenido como primer paso. Si el estado de avisos es ilegible, la sincronización continúa sin avisos y queda constancia en su registro: conserva el archivo para diagnóstico. El estado usa un archivo temporal y sustitución; da permiso de escritura a su carpeta. No ejecutes simultáneamente varias instancias del módulo sobre el mismo estado.
+
+Las pruebas aisladas demuestran envío/recepción por Git. En la instalación real del Mac se enviaron sus cambios integrados y se verificó la alineación con GitHub. No se repitió desde macOS una edición de ida y vuelta por Windows y VPS; tampoco se afirma una prueba de reinicio de esos sistemas en esta sesión.
+
+## Reversión
+
+Detén la programación antes de restaurar la acción anterior. Conserva scripts, plist/unidades/acción y registros previos en una copia privada. No borres el clon, commits, claves ni configuración de Hermes.
+
+- Windows: `Disable-ScheduledTask -TaskName 'AIra Lug Skills Sync'`. Conserva la acción con `(Get-ScheduledTask -TaskName 'AIra Lug Skills Sync').Actions` o exporta la tarea antes de editar. Para restaurar, recupera su acción y habilita con `Enable-ScheduledTask`.
+- macOS: `launchctl bootout "gui/$(id -u)/eu.longarela.aira-skills-sync"`; restaura el plist anterior y carga con `launchctl bootstrap "gui/$(id -u)" /ruta/al/plist`. No hagas bootstrap sobre un agente ya cargado.
+- VPS, desde el host como administrador: `systemctl disable --now aira-skills-sync.timer`; comprueba si el servicio sigue activo y espera a que termine. Restaura la unidad anterior, `systemctl daemon-reload` y `systemctl enable --now aira-skills-sync.timer`.
+
+Para retirar solo Telegram, cambia la acción para llamar a `skills-sync.py --repo ... --log ...` y prueba el mismo punto de entrada manual/programado. Conserva configuración y estado privados para poder volver atrás. Tras cualquier restauración vuelve a verificar registro nuevo y resultado.

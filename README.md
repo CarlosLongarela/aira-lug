@@ -11,7 +11,7 @@ Esta guía prepara AIra Lug como un vault de Obsidian versionado en un repositor
 
 El vault Markdown es la fuente de verdad. El índice y los embeddings de QMD son locales en cada equipo y no se suben al repositorio.
 
-Las skills personales pueden mantenerse en un repositorio privado separado. Consulta la [sincronización de skills entre equipos](sincronizacion-skills.md) para conocer la configuración de Windows y del VPS, preparar el LaunchAgent de macOS, verificar el ciclo y revertirlo. La guía distingue las pruebas aisladas de la activación real y describe el módulo de alertas Telegram y su validación pendiente en macOS.
+Las skills personales pueden mantenerse en un repositorio privado separado. Consulta la [sincronización de skills entre equipos](sincronizacion-skills.md) para conocer la configuración de Windows y del VPS, preparar el LaunchAgent de macOS, verificar el ciclo y revertirlo. La guía distingue las pruebas aisladas de la activación real y incluye instalación de las tareas programadas, avisos Telegram, pruebas de fallo/recuperación y comprobaciones tras suspensión y reinicio.
 
 ## Instalación rápida
 
