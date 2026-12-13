@@ -145,7 +145,7 @@ tail -n 30 "$SYNC_LOG"
 
 ## Estado de alertas en el Mac
 
-El módulo original y sus pruebas ya están publicados en `main`, commit `eb17c7c`. Se han recuperado y las pruebas de umbral, deduplicación, recuperación y reintento pasan en el Mac sin enviar mensajes. Sigue pendiente instalar el módulo en la tarea y validar Telegram con la configuración privada autorizada. El agente actual continúa sincronizando sin avisos.
+El módulo original y sus pruebas ya están publicados en `main`, commit `eb17c7c`. Se han recuperado y las pruebas de umbral, deduplicación, recuperación y reintento pasan en el Mac. También se probaron mensajes reales etiquetados de fallo y recuperación, aceptados por Telegram, con un repositorio y estado sintéticos separados; un adaptador local prefijó la etiqueta al envío sin modificar el módulo original. Sigue pendiente instalar el módulo en la tarea y validar su ejecución programada con la configuración privada autorizada. El agente actual continúa sincronizando sin avisos.
 
 Mantén configuración de alertas, estado de fallo/recuperación y registros fuera de ambos repositorios, con permisos restringidos al usuario. No incluyas tokens ni identificadores de chat en ejemplos públicos. No es necesario regenerar credenciales. Para la prueba real deben etiquetarse claramente los avisos de fallo y recuperación y utilizarse un repositorio sintético y un estado separado del de producción. No confundir aceptación por Telegram con confirmación humana de recepción.
 
