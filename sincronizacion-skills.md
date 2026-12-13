@@ -2,7 +2,7 @@
 
 Las skills personales pueden mantenerse en un repositorio Git privado, independiente del vault de Obsidian. Cada equipo usa su propio clon y GitHub actúa como punto de intercambio. El índice QMD del vault y su mantenimiento son procesos diferentes.
 
-En la instalación actual, la sincronización está configurada en Windows y en el VPS. **El agente del Mac está instalado y su ejecución real ya ha terminado correctamente**. Los avisos Telegram siguen pendientes de recuperar el módulo original; la suspensión y el siguiente inicio de sesión requieren comprobación posterior.
+En la instalación actual, la sincronización está configurada en Windows y en el VPS. **El agente del Mac está instalado y su ejecución real ya ha terminado correctamente**. Los avisos Telegram siguen pendientes de recuperar el módulo original; la recuperación tras suspensión está comprobada; el siguiente inicio de sesión requiere comprobación posterior.
 
 ## Qué hace el sincronizador
 
@@ -175,4 +175,8 @@ Para consultar atribución y denegaciones desde Terminal:
 
 La aplicación responsable puede diferir del ejecutable final. El resultado depende de la instalación de Python/Git y no debe generalizarse a todas las máquinas. No publiques los registros completos: pueden contener rutas personales. El agente del Mac se configuró con el intérprete directo de Xcode y `WorkingDirectory=/private/tmp`; esos dos cambios solos no resolvieron el bloqueo. Se conserva el sincronizador público sin módulo Telegram.
 
-La validación posterior confirmó dos ejecuciones reales correctas: la solicitada manualmente a launchd y la del siguiente intervalo natural de cinco minutos, sin nuevo kickstart. Ambas registraron `Already synchronized`; el agente devolvió código 0 y el clon permaneció limpio y alineado con el remoto. El agente queda cargado. No se han validado todavía suspensión ni cierre e inicio de sesión.
+La validación posterior confirmó dos ejecuciones reales correctas: la solicitada manualmente a launchd y la del siguiente intervalo natural de cinco minutos, sin nuevo kickstart. Ambas registraron `Already synchronized`; el agente devolvió código 0 y el clon permaneció limpio y alineado con el remoto. El agente queda cargado. La recuperación tras suspensión se validó posteriormente; sigue pendiente el cierre e inicio de sesión.
+
+### Comprobación tras suspensión
+
+Se contrastaron los eventos de `pmset -g log` con el registro del sincronizador. Tras una suspensión por cierre de tapa y la posterior reactivación, el agente ejecutó automáticamente un nuevo ciclo correcto en menos de cinco minutos, sin `kickstart`, recarga ni ejecución manual. El contador de launchd aumentó, el último código fue 0 y el clon permaneció limpio y alineado. Esto acredita la recuperación tras la suspensión observada, no la ejecución continua mientras el equipo duerme ni el inicio de sesión.
