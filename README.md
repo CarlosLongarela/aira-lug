@@ -11,6 +11,8 @@ Esta guía prepara AIra Lug como un vault de Obsidian versionado en un repositor
 
 El vault Markdown es la fuente de verdad. El índice y los embeddings de QMD son locales en cada equipo y no se suben al repositorio.
 
+Las skills personales pueden mantenerse en un repositorio privado separado. Consulta la [sincronización de skills entre equipos](sincronizacion-skills.md) para conocer la configuración de Windows y del VPS, sus límites y el trabajo pendiente en macOS.
+
 ## Instalación rápida
 
 El instalador comprueba si están **Git**, **Obsidian**, **QMD** (con Node.js 22 o superior) y **Hermes Agent**. Para cada programa que no encuentre, pregunta si quieres instalarlo; la respuesta por defecto es **Sí** (pulsa Intro) y puedes responder **N** para omitirlo.
