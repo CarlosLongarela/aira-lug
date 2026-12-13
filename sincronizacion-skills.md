@@ -23,7 +23,7 @@ La comprobación de cinco segundos reduce el riesgo de capturar una escritura en
 - El script bloquea algunos nombres y patrones habituales de secretos, enlaces simbólicos, archivos binarios y archivos de más de 10 MB. Es una protección limitada: **no garantiza detectar todos los secretos**. No guardes credenciales en el repositorio y revisa sus archivos antes de activar la sincronización automática.
 - Si detecta un problema tras preparar archivos, puede dejarlos preparados para revisión. No los descarta automáticamente.
 - El bloqueo solo coordina instancias de este script que usan el mismo directorio Git común. No bloquea otros comandos Git, editores ni agentes.
-- El proceso no emite avisos activos: errores, divergencias y comprobaciones fallidas quedan en el registro local. Revísalo si un cambio no se sincroniza.
+- Los errores, divergencias y comprobaciones fallidas quedan en el registro local. El módulo opcional de Telegram descrito más abajo puede avisar de fallos repetidos; no detecta por sí solo que el equipo o la tarea hayan dejado de ejecutarse.
 - La tarea usa Git y acceso SSH no interactivo. Si la clave necesita una frase de paso, el agente SSH o el mecanismo elegido debe estar disponible en el entorno de la tarea. Los permisos del repositorio y de la clave deben permitir las operaciones necesarias.
 
 ## Preparación común
@@ -71,6 +71,25 @@ journalctl -u aira-skills-sync.service -n 50 --no-pager
 
 El registro detallado se guarda en el volumen persistente del contenedor, fuera del repositorio de skills. Si el contenedor está parado o falla la autenticación, el ciclo no puede sincronizar; hay que corregir la causa y comprobar la siguiente ejecución.
 
+## Avisos opcionales por Telegram
+
+El módulo [skills-sync-telegram.py](scripts/skills-sync-telegram.py) ejecuta el sincronizador y avisa por Telegram tras **dos ejecuciones consecutivas fallidas**. Envía un único aviso mientras el error continúe y otro al recuperarse. Si no puede entregar un mensaje, conserva el estado y vuelve a intentarlo en una ejecución posterior. Los mensajes incluyen un icono, el equipo, una categoría general y pasos de diagnóstico adaptados, con las rutas del repositorio y del registro; no incluyen contenido de archivos, salida de Git ni credenciales. Considera que esas rutas se envían a Telegram.
+
+Para usarlo, configura un bot y un chat propios, y guarda un archivo JSON **fuera de cualquier repositorio**, con permisos limitados al usuario que ejecuta la tarea:
+
+```json
+{
+	"bot_token": "TOKEN_DEL_BOT",
+	"chat_id": "ID_NUMERICO_DEL_CHAT"
+}
+```
+
+No publiques ni compartas el token. Usar el mismo bot desde varias máquinas exige proteger la credencial en cada una. Configura la tarea para ejecutar el módulo con los argumentos `--sync`, `--repo`, `--sync-log`, `--alert-log`, `--config`, `--state` y `--device`; las rutas de configuración, estado y registros deben estar fuera del clon de skills. `--device` admite `Windows`, `VPS` o `Mac`. En un VPS, los argumentos opcionales `--container` y `--ssh-host` permiten añadir instrucciones de acceso al aviso; son nombres de conexión, no credenciales. Los instaladores del proyecto no crean estas tareas ni gestionan las credenciales.
+
+En la instalación actual, Windows usa la tarea existente `AIra Lug Skills Sync`; en el VPS, una configuración adicional del servicio `aira-skills-sync.service` llama al módulo dentro del contenedor. Ambas conservan su programación cada cinco minutos. En macOS queda pendiente de configuración y pruebas.
+
+Si Telegram no está disponible, los mensajes pendientes se reintentan cuando vuelve a ejecutarse la tarea; los fallos de entrega quedan en el registro de avisos. Un equipo apagado, un servicio que nunca se inicia o una tarea detenida no pueden avisar por sí solos. Para detectar esas situaciones se necesita vigilancia externa. Los registros pueden contener información operativa y deben protegerse.
+
 ## macOS: pendiente de configuración
 
 La intención es utilizar el mismo script sobre el clon privado del Mac y una tarea `launchd` del usuario, con rutas absolutas y un entorno `PATH` y SSH adecuados. **Todavía no se ha creado ni probado la tarea en el Mac.** Antes de activarla hay que revisar su clon y sus cambios locales, comprobar el acceso a GitHub y probar el script manualmente. Después se podrá crear y validar el LaunchAgent, incluidos el inicio de sesión, la recepción de cambios y el envío de una modificación de prueba.
@@ -84,3 +103,5 @@ Si el registro indica que existe `skills-sync.lock`, puede haber otra ejecución
 Las pruebas realizadas cubren commits y push, actualización fast-forward, bloqueo de un nombre sensible y conservación de cambios divergentes en repositorios temporales. Las tareas reales de Windows y del VPS se han ejecutado sin cambios; aún falta una prueba de ida y vuelta entre máquinas y validar el comportamiento tras reinicios.
 
 Para repetir las pruebas aisladas desde la raíz de AIra Lug, ejecuta `python tests/test-skills-sync.py` en Windows o `python3 tests/test-skills-sync.py` en macOS/Linux. Crean repositorios temporales sin conectar con GitHub.
+
+Para comprobar la lógica de los avisos sin enviar mensajes, ejecuta `python tests/test-skills-alerts.py` en Windows o `python3 tests/test-skills-alerts.py` en macOS/Linux.
