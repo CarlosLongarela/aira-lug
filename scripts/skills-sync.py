@@ -25,8 +25,9 @@ class SyncError(Exception):
 def git(repo, *args, check=True):
 	env = os.environ.copy()
 	env.update({"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"})
+	creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 	result = subprocess.run(["git", "-C", str(repo), *args], stdout=subprocess.PIPE,
-		stderr=subprocess.PIPE, env=env, timeout=120, check=False)
+		stderr=subprocess.PIPE, env=env, timeout=120, check=False, creationflags=creationflags)
 	if check and result.returncode:
 		raise SyncError("Git failed: " + " ".join(args[:2]) + "; " + result.stderr.decode("utf-8", "replace").strip()[-1000:])
 	return result

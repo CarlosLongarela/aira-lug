@@ -43,6 +43,8 @@ La comprobación de cinco segundos reduce el riesgo de capturar una escritura en
 
 Se utiliza el **Programador de tareas**, con una tarea llamada `AIra Lug Skills Sync`. Se ejecuta al iniciar sesión y cada cinco minutos, con la sesión del usuario. La acción llama a `pythonw.exe` —para no abrir una consola— con los argumentos `skills_sync.py --repo <clon> --log <registro>`. El script instalado es una copia local de `scripts/skills-sync.py`; esa copia y el registro están fuera del repositorio de skills.
 
+En Windows, el script también inicia los procesos de Git con `CREATE_NO_WINDOW` para evitar que aparezcan consolas al sincronizar. En macOS y Linux no se aplica esa opción. Si sigues viendo ventanas, comprueba los horarios y acciones de las otras tareas antes de atribuirlas a esta sincronización.
+
 Para revisar o ejecutar la tarea desde PowerShell:
 
 ```powershell

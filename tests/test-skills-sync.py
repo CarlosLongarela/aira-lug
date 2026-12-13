@@ -1,9 +1,22 @@
 from pathlib import Path
+import importlib.util
+import os
 import subprocess
 import sys
 import tempfile
+from unittest import mock
 
 script = Path(__file__).resolve().parents[1] / 'scripts' / 'skills-sync.py'
+
+spec = importlib.util.spec_from_file_location('skills_sync', script)
+module = importlib.util.module_from_spec(spec)
+sys.dont_write_bytecode = True
+spec.loader.exec_module(module)
+with mock.patch.object(module.subprocess, 'run') as mocked_run:
+	mocked_run.return_value = subprocess.CompletedProcess(args=[], returncode=0, stdout=b'', stderr=b'')
+	module.git(Path('.'), 'status')
+	expected_flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
+	assert mocked_run.call_args.kwargs['creationflags'] == expected_flags
 
 
 def run(*args, cwd=None, expected=0):
