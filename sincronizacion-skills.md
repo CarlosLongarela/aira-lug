@@ -2,7 +2,7 @@
 
 Las skills personales pueden mantenerse en un repositorio Git privado, independiente del vault de Obsidian. Cada equipo usa su propio clon y GitHub actúa como punto de intercambio. El índice QMD del vault y su mantenimiento son procesos diferentes.
 
-En la instalación actual, la sincronización está configurada en Windows y en el VPS. **El agente del Mac está instalado y su ejecución real ya ha terminado correctamente**. El módulo Telegram ya se ha recuperado; su configuración y validación en macOS siguen pendientes; la recuperación tras suspensión está comprobada; el siguiente inicio de sesión requiere comprobación posterior.
+En la instalación actual, la sincronización está configurada en Windows y en el VPS. **El agente del Mac está instalado y su ejecución real ya ha terminado correctamente**. El módulo Telegram ya se ha recuperado; su configuración y validación en macOS siguen pendientes; la recuperación tras suspensión está comprobada; el arranque del agente tras reinicio e inicio de sesión también está comprobado.
 
 ## Qué hace el sincronizador
 
@@ -145,7 +145,7 @@ tail -n 30 "$SYNC_LOG"
 
 ## Estado de alertas en el Mac
 
-El módulo original y sus pruebas ya están publicados en `main`, commit `eb17c7c`. Se han recuperado y las pruebas de umbral, deduplicación, recuperación y reintento pasan en el Mac. También se probaron mensajes reales etiquetados de fallo y recuperación, aceptados por Telegram, con un repositorio y estado sintéticos separados; un adaptador local prefijó la etiqueta al envío sin modificar el módulo original. El módulo original ya está instalado en el agente del Mac: se verificaron su ejecución manual, la ejecución al cargar y un intervalo natural con código 0, sin fallos pendientes en el estado de alertas. Sigue pendiente verificar el arranque tras reiniciar e iniciar sesión.
+El módulo original y sus pruebas ya están publicados en `main`, commit `eb17c7c`. Se han recuperado y las pruebas de umbral, deduplicación, recuperación y reintento pasan en el Mac. También se probaron mensajes reales etiquetados de fallo y recuperación, aceptados por Telegram, con un repositorio y estado sintéticos separados; un adaptador local prefijó la etiqueta al envío sin modificar el módulo original. El módulo original ya está instalado en el agente del Mac: se verificaron su ejecución manual, la ejecución al cargar y un intervalo natural con código 0, sin fallos pendientes en el estado de alertas. El arranque tras reinicio e inicio de sesión se verificó posteriormente.
 
 Mantén configuración de alertas, estado de fallo/recuperación y registros fuera de ambos repositorios, con permisos restringidos al usuario. No incluyas tokens ni identificadores de chat en ejemplos públicos. No es necesario regenerar credenciales. Para la prueba real deben etiquetarse claramente los avisos de fallo y recuperación y utilizarse un repositorio sintético y un estado separado del de producción. No confundir aceptación por Telegram con confirmación humana de recepción.
 
@@ -192,10 +192,14 @@ Para consultar atribución y denegaciones desde Terminal:
 
 La aplicación responsable puede diferir del ejecutable final. El resultado depende de la instalación de Python/Git y no debe generalizarse a todas las máquinas. No publiques los registros completos: pueden contener rutas personales. El agente del Mac se configuró con el intérprete directo de Xcode y `WorkingDirectory=/private/tmp`; esos dos cambios solos no resolvieron el bloqueo. Se conserva el sincronizador público sin módulo Telegram.
 
-La validación posterior confirmó dos ejecuciones reales correctas: la solicitada manualmente a launchd y la del siguiente intervalo natural de cinco minutos, sin nuevo kickstart. Ambas registraron `Already synchronized`; el agente devolvió código 0 y el clon permaneció limpio y alineado con el remoto. El agente queda cargado. La recuperación tras suspensión se validó posteriormente; sigue pendiente el cierre e inicio de sesión.
+La validación posterior confirmó dos ejecuciones reales correctas: la solicitada manualmente a launchd y la del siguiente intervalo natural de cinco minutos, sin nuevo kickstart. Ambas registraron `Already synchronized`; el agente devolvió código 0 y el clon permaneció limpio y alineado con el remoto. El agente queda cargado. La recuperación tras suspensión se validó posteriormente; el arranque tras reinicio e inicio de sesión se verificó posteriormente.
 
 ### Comprobación tras suspensión
 
 Se contrastaron los eventos de `pmset -g log` con el registro del sincronizador. Tras una suspensión por cierre de tapa y la posterior reactivación, el agente ejecutó automáticamente un nuevo ciclo correcto en menos de cinco minutos, sin `kickstart`, recarga ni ejecución manual. El contador de launchd aumentó, el último código fue 0 y el clon permaneció limpio y alineado. Esto acredita la recuperación tras la suspensión observada, no la ejecución continua mientras el equipo duerme ni el inicio de sesión.
 
 Para comprobar la lógica de los avisos sin enviar mensajes, ejecuta `python tests/test-skills-alerts.py` en Windows o `python3 tests/test-skills-alerts.py` en macOS/Linux.
+
+### Comprobación tras reinicio
+
+Tras reiniciar el Mac e iniciar sesión, sin ejecutar el sincronizador ni recargar el agente manualmente, launchd registró una primera ejecución correcta del módulo Telegram. Se comprobó `RunAtLoad=true`, código de salida 0, un nuevo `Already synchronized` posterior al reinicio, registros de errores y alertas vacíos y estado de alertas sin fallos pendientes. El clon permaneció limpio y alineado. El silencio de Telegram en una ejecución normal es el comportamiento esperado; los envíos reales de prueba de fallo y recuperación se habían validado antes del reinicio.
