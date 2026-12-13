@@ -2,7 +2,7 @@
 
 Las skills personales pueden mantenerse en un repositorio Git privado, independiente del vault de Obsidian. Cada equipo usa su propio clon y GitHub actúa como punto de intercambio. El índice QMD del vault y su mantenimiento son procesos diferentes.
 
-En la instalación actual, la sincronización está configurada en Windows y en el VPS. **El agente del Mac está instalado y su ejecución real ya ha terminado correctamente**. Los avisos Telegram siguen pendientes de recuperar el módulo original; la recuperación tras suspensión está comprobada; el siguiente inicio de sesión requiere comprobación posterior.
+En la instalación actual, la sincronización está configurada en Windows y en el VPS. **El agente del Mac está instalado y su ejecución real ya ha terminado correctamente**. El módulo Telegram ya se ha recuperado; su configuración y validación en macOS siguen pendientes; la recuperación tras suspensión está comprobada; el siguiente inicio de sesión requiere comprobación posterior.
 
 ## Qué hace el sincronizador
 
@@ -23,7 +23,7 @@ La comprobación de cinco segundos reduce el riesgo de capturar una escritura en
 - El script bloquea algunos nombres y patrones habituales de secretos, enlaces simbólicos, archivos binarios y archivos de más de 10 MB. Es una protección limitada: **no garantiza detectar todos los secretos**. No guardes credenciales en el repositorio y revisa sus archivos antes de activar la sincronización automática.
 - Si detecta un problema tras preparar archivos, puede dejarlos preparados para revisión. No los descarta automáticamente.
 - El bloqueo solo coordina instancias de este script que usan el mismo directorio Git común. No bloquea otros comandos Git, editores ni agentes.
-- El proceso no emite avisos activos: errores, divergencias y comprobaciones fallidas quedan en el registro local. Revísalo si un cambio no se sincroniza.
+- Los errores, divergencias y comprobaciones fallidas quedan en el registro local. El módulo opcional de Telegram descrito más abajo puede avisar de fallos repetidos; no detecta por sí solo que el equipo o la tarea hayan dejado de ejecutarse.
 - La tarea usa Git y acceso SSH no interactivo. Si la clave necesita una frase de paso, el agente SSH o el mecanismo elegido debe estar disponible en el entorno de la tarea. Los permisos del repositorio y de la clave deben permitir las operaciones necesarias.
 
 ## Preparación común
@@ -70,6 +70,25 @@ journalctl -u aira-skills-sync.service -n 50 --no-pager
 ```
 
 El registro detallado se guarda en el volumen persistente del contenedor, fuera del repositorio de skills. Si el contenedor está parado o falla la autenticación, el ciclo no puede sincronizar; hay que corregir la causa y comprobar la siguiente ejecución.
+
+## Avisos opcionales por Telegram
+
+El módulo [skills-sync-telegram.py](scripts/skills-sync-telegram.py) ejecuta el sincronizador y avisa por Telegram tras **dos ejecuciones consecutivas fallidas**. Envía un único aviso mientras el error continúe y otro al recuperarse. Si no puede entregar un mensaje, conserva el estado y vuelve a intentarlo en una ejecución posterior. Los mensajes incluyen un icono, el equipo, una categoría general y pasos de diagnóstico adaptados, con las rutas del repositorio y del registro; no incluyen contenido de archivos, salida de Git ni credenciales. Considera que esas rutas se envían a Telegram.
+
+Para usarlo, configura un bot y un chat propios, y guarda un archivo JSON **fuera de cualquier repositorio**, con permisos limitados al usuario que ejecuta la tarea:
+
+```json
+{
+	"bot_token": "TOKEN_DEL_BOT",
+	"chat_id": "ID_NUMERICO_DEL_CHAT"
+}
+```
+
+No publiques ni compartas el token. Usar el mismo bot desde varias máquinas exige proteger la credencial en cada una. Configura la tarea para ejecutar el módulo con los argumentos `--sync`, `--repo`, `--sync-log`, `--alert-log`, `--config`, `--state` y `--device`; las rutas de configuración, estado y registros deben estar fuera del clon de skills. `--device` admite `Windows`, `VPS` o `Mac`. En un VPS, los argumentos opcionales `--container` y `--ssh-host` permiten añadir instrucciones de acceso al aviso; son nombres de conexión, no credenciales. Los instaladores del proyecto no crean estas tareas ni gestionan las credenciales.
+
+En la instalación actual, Windows usa la tarea existente `AIra Lug Skills Sync`; en el VPS, una configuración adicional del servicio `aira-skills-sync.service` llama al módulo dentro del contenedor. Ambas conservan su programación cada cinco minutos. En macOS queda pendiente de configuración y pruebas.
+
+Si Telegram no está disponible, los mensajes pendientes se reintentan cuando vuelve a ejecutarse la tarea; los fallos de entrega quedan en el registro de avisos. Un equipo apagado, un servicio que nunca se inicia o una tarea detenida no pueden avisar por sí solos. Para detectar esas situaciones se necesita vigilancia externa. Los registros pueden contener información operativa y deben protegerse.
 
 ## macOS: preparación con LaunchAgent
 
@@ -124,13 +143,11 @@ tail -n 30 "$SYNC_LOG"
 
 `RunAtLoad` ejecuta al cargar el agente y `StartInterval=300` solicita un ciclo cada cinco minutos. No garantiza una hora exacta ni ejecución durante suspensión o sin sesión iniciada. Comprueba el registro después de un intervalo natural, tras volver de suspensión y después de cerrar e iniciar sesión. `last exit code = 0` debe corresponder a una ejecución nueva; un resultado anterior no demuestra el estado actual. Si macOS deniega acceso a Documents, revisa los permisos de privacidad del proceso que ejecuta la tarea; no cambies el clon ni desactives protecciones para ocultar el error.
 
-## Alertas: pieza pendiente de recuperar
+## Estado de alertas en el Mac
 
-La versión pública de este script solo registra errores localmente. El handoff de Windows informa de pruebas de fallo y recuperación aceptadas por Telegram en Windows/VPS, pero las versiones sin commit de `sincronizacion-skills.md`, `scripts/skills-sync-telegram.py` y `tests/test-skills-alerts.py` no se encuentran en esta revisión pública. No se ha reconstruido ni sustituido ese módulo.
+El módulo original y sus pruebas ya están publicados en `main`, commit `eb17c7c`. Se han recuperado y las pruebas de umbral, deduplicación, recuperación y reintento pasan en el Mac sin enviar mensajes. Sigue pendiente instalar el módulo en la tarea y validar Telegram con la configuración privada autorizada. El agente actual continúa sincronizando sin avisos.
 
-Para completar macOS, recupera esos tres archivos por un canal privado autorizado, revisa su diff y su interfaz real, y utiliza su punto de entrada tanto en la prueba manual como en launchd. Hasta entonces, el plist generado llama al sincronizador sin alertas y no acredita paridad con Windows/VPS. No actives el agente esperando avisos Telegram.
-
-Mantén configuración de alertas, estado de fallo/recuperación y registros fuera de ambos repositorios, con permisos restringidos al usuario. No incluyas tokens, identificadores de chat ni rutas personales en ejemplos públicos. No es necesario regenerar credenciales. Para validar el módulo recuperado: ejecuta sus pruebas, una sincronización normal, un fallo controlado etiquetado `[PRUEBA macOS]`, comprueba ausencia de duplicados según su contrato real y una recuperación con la misma etiqueta. Verifica la aceptación del proveedor y distingue esa aceptación de la confirmación humana de recepción. Usa repositorios sintéticos y estado de alertas separado para no producir una falsa incidencia real.
+Mantén configuración de alertas, estado de fallo/recuperación y registros fuera de ambos repositorios, con permisos restringidos al usuario. No incluyas tokens ni identificadores de chat en ejemplos públicos. No es necesario regenerar credenciales. Para la prueba real deben etiquetarse claramente los avisos de fallo y recuperación y utilizarse un repositorio sintético y un estado separado del de producción. No confundir aceptación por Telegram con confirmación humana de recepción.
 
 ## Reversión
 
@@ -160,7 +177,7 @@ La validación de push y recepción debe hacerse primero con `python3 tests/test
 
 Para validar el generador: `python3 tests/test-skills-launchagent.py`. Comprueba argumentos con espacios, intervalo, rechazo de sobrescritura y registro externo. La comprobación aislada en macOS pasó la invocación manual y `plutil -lint`. La carga inicial del agente sintético falló; posteriormente se instaló el agente real desde Terminal. El diagnóstico de permisos y la validación del agente real se describen a continuación.
 
-Tras revisar e integrar los cambios locales y remotos del clon privado del Mac, se validó el sincronizador público sobre ese clon: push normal de los commits de integración y una segunda ejecución sin cambios, con el árbol limpio y alineado con `origin/main`. Esta comprobación manual se complementó con la instalación del agente desde Terminal por el usuario y el diagnóstico TCC descrito a continuación. Los avisos siguen aplazados hasta recuperar los originales.
+Tras revisar e integrar los cambios locales y remotos del clon privado del Mac, se validó el sincronizador público sobre ese clon: push normal de los commits de integración y una segunda ejecución sin cambios, con el árbol limpio y alineado con `origin/main`. Esta comprobación manual se complementó con la instalación del agente desde Terminal por el usuario y el diagnóstico TCC descrito a continuación. El módulo original ya se ha recuperado; falta configurar y validar sus avisos en macOS.
 
 ### Diagnóstico de permisos de macOS comprobado
 
@@ -180,3 +197,5 @@ La validación posterior confirmó dos ejecuciones reales correctas: la solicita
 ### Comprobación tras suspensión
 
 Se contrastaron los eventos de `pmset -g log` con el registro del sincronizador. Tras una suspensión por cierre de tapa y la posterior reactivación, el agente ejecutó automáticamente un nuevo ciclo correcto en menos de cinco minutos, sin `kickstart`, recarga ni ejecución manual. El contador de launchd aumentó, el último código fue 0 y el clon permaneció limpio y alineado. Esto acredita la recuperación tras la suspensión observada, no la ejecución continua mientras el equipo duerme ni el inicio de sesión.
+
+Para comprobar la lógica de los avisos sin enviar mensajes, ejecuta `python tests/test-skills-alerts.py` en Windows o `python3 tests/test-skills-alerts.py` en macOS/Linux.
